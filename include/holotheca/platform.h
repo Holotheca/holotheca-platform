@@ -28,6 +28,9 @@ void holo_library_close(HoloLibrary *library);
 int holo_file_replace(const char *from, const char *to, char *error,
                       size_t error_len);
 
+/* 1 when the path exists (file or directory), 0 when it does not. */
+int holo_path_exists(const char *path);
+
 #ifdef __cplusplus
 }
 #endif

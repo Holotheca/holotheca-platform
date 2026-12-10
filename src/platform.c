@@ -85,6 +85,15 @@ void holo_library_close(HoloLibrary *library) {
     }
 }
 
+int holo_path_exists(const char *path) {
+    wchar_t wide[1024];
+    if (MultiByteToWideChar(CP_UTF8, 0, path, -1, wide,
+                            (int)(sizeof(wide) / sizeof(wide[0]))) == 0) {
+        return 0;
+    }
+    return GetFileAttributesW(wide) != INVALID_FILE_ATTRIBUTES;
+}
+
 int holo_file_replace(const char *from, const char *to, char *error,
                       size_t error_len) {
     wchar_t wide_from[1024];
@@ -108,6 +117,7 @@ int holo_file_replace(const char *from, const char *to, char *error,
 #else
 #include <dlfcn.h>
 #include <errno.h>
+#include <unistd.h>
 
 struct HoloLibrary {
     void *handle;
@@ -144,6 +154,10 @@ void holo_library_close(HoloLibrary *library) {
         }
         free(library);
     }
+}
+
+int holo_path_exists(const char *path) {
+    return access(path, F_OK) == 0;
 }
 
 int holo_file_replace(const char *from, const char *to, char *error,

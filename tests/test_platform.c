@@ -98,6 +98,16 @@ int main(void) {
         remove(path_b);
     }
 
+    {
+        const char *temp = getenv("TEMP");
+        if (temp == NULL) {
+            temp = ".";
+        }
+        check("existing path is reported", holo_path_exists(temp) == 1);
+        check("missing path is not reported",
+              holo_path_exists("holotheca-no-such-path-12345") == 0);
+    }
+
     if (failures != 0) {
         printf("platform tests: %d failure(s)\n", failures);
         return 1;
