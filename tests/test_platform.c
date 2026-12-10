@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 /* platform 自测：不依赖其他仓库，只测加载器边界。 */
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "holotheca/platform.h"
@@ -53,6 +54,49 @@ int main(void) {
           holo_library_symbol(NULL, "anything") == NULL);
     holo_library_close(NULL);
     check("closing NULL is safe", 1);
+
+    /* Atomic file replace (used by unit generation switches). */
+    {
+        const char *temp = getenv("TEMP");
+        if (temp == NULL) {
+            temp = ".";
+        }
+        char path_a[512];
+        char path_b[512];
+        snprintf(path_a, sizeof(path_a), "%s/holo-replace-a.txt", temp);
+        snprintf(path_b, sizeof(path_b), "%s/holo-replace-b.txt", temp);
+
+        FILE *file = fopen(path_a, "wb");
+        check("create source file", file != NULL);
+        if (file != NULL) {
+            fputs("new", file);
+            fclose(file);
+        }
+        file = fopen(path_b, "wb");
+        check("create target file", file != NULL);
+        if (file != NULL) {
+            fputs("old", file);
+            fclose(file);
+        }
+
+        memset(error, 0, sizeof(error));
+        check("replace succeeds",
+              holo_file_replace(path_a, path_b, error, sizeof(error)) == 0);
+        check("replace leaves no error", error[0] == '\0');
+
+        char content[8];
+        memset(content, 0, sizeof(content));
+        file = fopen(path_b, "rb");
+        size_t read_bytes = 0;
+        if (file != NULL) {
+            read_bytes = fread(content, 1, sizeof(content) - 1, file);
+            fclose(file);
+        }
+        check("target holds the new content",
+              read_bytes == 3 && strcmp(content, "new") == 0);
+        check("source is gone", fopen(path_a, "rb") == NULL);
+        remove(path_b);
+    }
 
     if (failures != 0) {
         printf("platform tests: %d failure(s)\n", failures);

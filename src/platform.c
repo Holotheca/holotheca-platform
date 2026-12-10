@@ -85,8 +85,29 @@ void holo_library_close(HoloLibrary *library) {
     }
 }
 
+int holo_file_replace(const char *from, const char *to, char *error,
+                      size_t error_len) {
+    wchar_t wide_from[1024];
+    wchar_t wide_to[1024];
+    int n_from = MultiByteToWideChar(CP_UTF8, 0, from, -1, wide_from,
+                                     (int)(sizeof(wide_from) / sizeof(wide_from[0])));
+    int n_to = MultiByteToWideChar(CP_UTF8, 0, to, -1, wide_to,
+                                   (int)(sizeof(wide_to) / sizeof(wide_to[0])));
+    if (n_from == 0 || n_to == 0) {
+        write_error(error, error_len, "invalid path");
+        return -1;
+    }
+    if (!MoveFileExW(wide_from, wide_to,
+                     MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+        write_error(error, error_len, "cannot replace file");
+        return -1;
+    }
+    return 0;
+}
+
 #else
 #include <dlfcn.h>
+#include <errno.h>
 
 struct HoloLibrary {
     void *handle;
@@ -123,6 +144,15 @@ void holo_library_close(HoloLibrary *library) {
         }
         free(library);
     }
+}
+
+int holo_file_replace(const char *from, const char *to, char *error,
+                      size_t error_len) {
+    if (rename(from, to) != 0) {
+        snprintf(error, error_len, "cannot replace file: %s", strerror(errno));
+        return -1;
+    }
+    return 0;
 }
 
 #endif

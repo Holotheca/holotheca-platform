@@ -21,6 +21,13 @@ HoloLibrary *holo_library_open(const char *path, char *error,
 void *holo_library_symbol(HoloLibrary *library, const char *name);
 void holo_library_close(HoloLibrary *library);
 
+/*
+ * Atomically replace `to` with `from` (Windows: MoveFileEx + REPLACE_EXISTING;
+ * POSIX: rename). Used for unit generation switches. Returns 0 on success.
+ */
+int holo_file_replace(const char *from, const char *to, char *error,
+                      size_t error_len);
+
 #ifdef __cplusplus
 }
 #endif
