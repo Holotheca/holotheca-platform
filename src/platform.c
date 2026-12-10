@@ -17,21 +17,31 @@ static void write_error(char *error, size_t error_len, const char *fallback) {
         return;
     }
     DWORD code = GetLastError();
-    char message[512];
-    DWORD n = FormatMessageA(
+    /* FormatMessageA 返回 ANSI（中文 Windows 上是 GBK），不能当 UTF-8 用。
+     * 统一走宽字符 + WideCharToMultiByte(CP_UTF8)，保证错误串是 UTF-8。 */
+    wchar_t wide[512];
+    DWORD n = FormatMessageW(
         FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS, NULL, code,
-        MAKELANGID(LANG_NEUTRAL, SUBLANG_DEFAULT), message,
-        (DWORD)sizeof(message), NULL);
+        MAKELANGID(LANG_NEUTRAL, SUBLANG_DEFAULT), wide,
+        (DWORD)(sizeof(wide) / sizeof(wide[0])), NULL);
     if (n == 0) {
         snprintf(error, error_len, "%s (error %lu)", fallback,
                  (unsigned long)code);
         return;
     }
-    while (n > 0 && (message[n - 1] == '\r' || message[n - 1] == '\n' ||
-                     message[n - 1] == ' ')) {
-        message[--n] = '\0';
+    while (n > 0 && (wide[n - 1] == L'\r' || wide[n - 1] == L'\n' ||
+                     wide[n - 1] == L' ')) {
+        wide[--n] = L'\0';
     }
-    snprintf(error, error_len, "%s: %s (error %lu)", fallback, message,
+    char utf8[1024];
+    int written = WideCharToMultiByte(CP_UTF8, 0, wide, -1, utf8,
+                                      (int)sizeof(utf8), NULL, NULL);
+    if (written <= 0) {
+        snprintf(error, error_len, "%s (error %lu)", fallback,
+                 (unsigned long)code);
+        return;
+    }
+    snprintf(error, error_len, "%s: %s (error %lu)", fallback, utf8,
              (unsigned long)code);
 }
 
