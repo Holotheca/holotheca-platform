@@ -31,6 +31,12 @@ int holo_file_replace(const char *from, const char *to, char *error,
 /* 1 when the path exists (file or directory), 0 when it does not. */
 int holo_path_exists(const char *path);
 
+/*
+ * Recursively delete a file or directory tree. Missing paths count as success.
+ * Used to remove a partially extracted unit when unpack fails.
+ */
+int holo_remove_tree(const char *path, char *error, size_t error_len);
+
 #ifdef __cplusplus
 }
 #endif

@@ -114,9 +114,74 @@ int holo_file_replace(const char *from, const char *to, char *error,
     return 0;
 }
 
+static int remove_tree_wide(const wchar_t *path) {
+    wchar_t pattern[4096];
+    int n = swprintf(pattern, sizeof(pattern) / sizeof(pattern[0]), L"%s\\*",
+                     path);
+    if (n <= 0 || (size_t)n >= sizeof(pattern) / sizeof(pattern[0])) {
+        return -1;
+    }
+    WIN32_FIND_DATAW entry;
+    HANDLE handle = FindFirstFileW(pattern, &entry);
+    if (handle != INVALID_HANDLE_VALUE) {
+        do {
+            if (wcscmp(entry.cFileName, L".") == 0 ||
+                wcscmp(entry.cFileName, L"..") == 0) {
+                continue;
+            }
+            wchar_t child[4096];
+            int m = swprintf(child, sizeof(child) / sizeof(child[0]), L"%s\\%s",
+                             path, entry.cFileName);
+            if (m <= 0 || (size_t)m >= sizeof(child) / sizeof(child[0])) {
+                FindClose(handle);
+                return -1;
+            }
+            if ((entry.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0) {
+                if (remove_tree_wide(child) != 0) {
+                    FindClose(handle);
+                    return -1;
+                }
+            }
+            else if (!DeleteFileW(child)) {
+                FindClose(handle);
+                return -1;
+            }
+        } while (FindNextFileW(handle, &entry));
+        FindClose(handle);
+    }
+    return RemoveDirectoryW(path) ? 0 : -1;
+}
+
+int holo_remove_tree(const char *path, char *error, size_t error_len) {
+    if (path == NULL || !holo_path_exists(path)) {
+        return 0;
+    }
+    wchar_t wide[4096];
+    if (MultiByteToWideChar(CP_UTF8, 0, path, -1, wide,
+                            (int)(sizeof(wide) / sizeof(wide[0]))) == 0) {
+        write_error(error, error_len, path);
+        return -1;
+    }
+    if (GetFileAttributesW(wide) != INVALID_FILE_ATTRIBUTES &&
+        (GetFileAttributesW(wide) & FILE_ATTRIBUTE_DIRECTORY) == 0) {
+        if (!DeleteFileW(wide)) {
+            write_error(error, error_len, path);
+            return -1;
+        }
+        return 0;
+    }
+    if (remove_tree_wide(wide) != 0) {
+        write_error(error, error_len, path);
+        return -1;
+    }
+    return 0;
+}
+
 #else
+#include <dirent.h>
 #include <dlfcn.h>
 #include <errno.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 struct HoloLibrary {
@@ -167,6 +232,40 @@ int holo_file_replace(const char *from, const char *to, char *error,
         return -1;
     }
     return 0;
+}
+
+int holo_remove_tree(const char *path, char *error, size_t error_len) {
+    (void)error;
+    (void)error_len;
+    if (path == NULL || !holo_path_exists(path)) {
+        return 0;
+    }
+    struct stat info;
+    if (stat(path, &info) == 0 && !S_ISDIR(info.st_mode)) {
+        return unlink(path) == 0 ? 0 : -1;
+    }
+    DIR *directory = opendir(path);
+    if (directory == NULL) {
+        return -1;
+    }
+    struct dirent *entry;
+    while ((entry = readdir(directory)) != NULL) {
+        if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0) {
+            continue;
+        }
+        char child[4096];
+        int n = snprintf(child, sizeof(child), "%s/%s", path, entry->d_name);
+        if (n <= 0 || (size_t)n >= sizeof(child)) {
+            closedir(directory);
+            return -1;
+        }
+        if (holo_remove_tree(child, NULL, 0) != 0) {
+            closedir(directory);
+            return -1;
+        }
+    }
+    closedir(directory);
+    return rmdir(path) == 0 ? 0 : -1;
 }
 
 #endif

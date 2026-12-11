@@ -4,6 +4,18 @@
 #include <stdlib.h>
 #include <string.h>
 
+#ifdef _WIN32
+#include <direct.h>
+#include <process.h>
+#define get_process_id() _getpid()
+#define make_dir(path) _mkdir(path)
+#else
+#include <sys/stat.h>
+#include <unistd.h>
+#define get_process_id() getpid()
+#define make_dir(path) mkdir(path, 0700)
+#endif
+
 #include "holotheca/platform.h"
 
 static int failures = 0;
@@ -106,6 +118,36 @@ int main(void) {
         check("existing path is reported", holo_path_exists(temp) == 1);
         check("missing path is not reported",
               holo_path_exists("holotheca-no-such-path-12345") == 0);
+    }
+
+    {
+        /* A failed unpack must be able to delete its own partial directory. */
+        const char *temp = getenv("TEMP");
+        if (temp == NULL) {
+            temp = ".";
+        }
+        char root[512];
+        char first[512];
+        char nested[512];
+        char leaf[512];
+        snprintf(root, sizeof(root), "%s/holo-tree-%d", temp, (int)get_process_id());
+        snprintf(nested, sizeof(nested), "%s/a/b", root);
+        snprintf(leaf, sizeof(leaf), "%s/a/b/c.txt", root);
+        holo_remove_tree(root, NULL, 0);
+        snprintf(first, sizeof(first), "%s/a", root);
+        make_dir(root);
+        make_dir(first);
+        make_dir(nested);
+        FILE *file = fopen(leaf, "wb");
+        if (file != NULL) {
+            fwrite("x", 1, 1, file);
+            fclose(file);
+        }
+        check("nested tree exists before removal", holo_path_exists(leaf) == 1);
+        check("remove_tree succeeds", holo_remove_tree(root, NULL, 0) == 0);
+        check("remove_tree removes the whole tree", holo_path_exists(root) == 0);
+        check("remove_tree on a missing path is a no-op",
+              holo_remove_tree(root, NULL, 0) == 0);
     }
 
     if (failures != 0) {
