@@ -47,16 +47,50 @@ static void write_error(char *error, size_t error_len, const char *fallback) {
 
 HoloLibrary *holo_library_open(const char *path, char *error,
                                size_t error_len) {
-    wchar_t wide[1024];
+    wchar_t wide[4096];
     int n = MultiByteToWideChar(CP_UTF8, 0, path, -1, wide,
                                 (int)(sizeof(wide) / sizeof(wide[0])));
     if (n == 0) {
         write_error(error, error_len, path);
         return NULL;
     }
-    HMODULE handle = LoadLibraryExW(wide, NULL, LOAD_WITH_ALTERED_SEARCH_PATH);
+    /*
+     * Resolve the path against the current directory before loading.
+     *
+     * LoadLibraryExW with a relative path resolves through the DLL search
+     * order (the executable's directory first, then system directories, then
+     * the working directory), and that order depends on the process-wide
+     * SetDefaultDllDirectories/AddDllDirectory state and host policy. The same
+     * relative plugin argument therefore loaded on one machine and failed on
+     * another. An absolute path removes the search order from the question.
+     */
+    const wchar_t *target = wide;
+    /*
+     * Only a path that names a location is resolved; a bare module name such
+     * as "kernel32.dll" must go through the normal search order, or resolving
+     * it against the working directory would make it unfindable.
+     */
+    int names_a_location = strchr(path, '\\') != NULL || strchr(path, '/') != NULL;
+    wchar_t absolute[4096];
+    if (names_a_location) {
+        DWORD resolved =
+            GetFullPathNameW(wide,
+                             (DWORD)(sizeof(absolute) / sizeof(absolute[0])),
+                             absolute, NULL);
+        if (resolved > 0 &&
+            resolved < (DWORD)(sizeof(absolute) / sizeof(absolute[0]))) {
+            target = absolute;
+        }
+    }
+    HMODULE handle = LoadLibraryExW(target, NULL, LOAD_WITH_ALTERED_SEARCH_PATH);
     if (handle == NULL) {
-        write_error(error, error_len, path);
+        /* Name the resolved path: the caller passed the other one. */
+        char resolved_utf8[4096];
+        int written = WideCharToMultiByte(CP_UTF8, 0, target, -1, resolved_utf8,
+                                          (int)sizeof(resolved_utf8), NULL, NULL);
+        write_error(error, error_len,
+                    written > 0 && strcmp(resolved_utf8, path) != 0 ? resolved_utf8
+                                                                    : path);
         return NULL;
     }
     HoloLibrary *library = (HoloLibrary *)calloc(1, sizeof(HoloLibrary));

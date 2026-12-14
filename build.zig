@@ -42,6 +42,24 @@ pub fn build(b: *std.Build) void {
     });
 
     const run_tests = b.addRunArtifact(tests);
+
+    // A real dynamic library, installed under zig-out/lib, so the test can
+    // prove that a RELATIVE plugin path loads. Without it the suite only ever
+    // exercised bare module names and the regression went unnoticed.
+    const rel_mod = b.createModule(.{
+        .target = target,
+        .optimize = optimize,
+        .root_source_file = b.path("tests/rel_lib.zig"),
+    });
+    const rel_lib = b.addLibrary(.{
+        .name = "platform-rel-lib",
+        .linkage = .dynamic,
+        .root_module = rel_mod,
+    });
+    const install_rel = b.addInstallArtifact(rel_lib, .{});
+    run_tests.step.dependOn(&install_rel.step);
+    run_tests.addArg("zig-out/bin/platform-rel-lib.dll");
+
     const test_step = b.step("test", "Run platform tests");
     test_step.dependOn(&run_tests.step);
 }

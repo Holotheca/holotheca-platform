@@ -29,8 +29,43 @@ static void check(const char *name, int condition) {
     }
 }
 
-int main(void) {
+int main(int argc, char **argv) {
     char error[512];
+
+    /*
+     * A plugin named by a RELATIVE path must load. LoadLibraryExW resolves a
+     * relative path through the DLL search order, which depends on the host's
+     * process-wide directory configuration, so the same argument loaded on one
+     * machine and failed on another. The loader now resolves a path-like
+     * argument against the working directory first.
+     */
+    if (argc > 1) {
+        memset(error, 0, sizeof(error));
+        HoloLibrary *relative = holo_library_open(argv[1], error, sizeof(error));
+        check("relative plugin path loads", relative != NULL);
+        if (relative != NULL) {
+            check("relative plugin exports its symbol",
+                  holo_library_symbol(relative, "holo_platform_rel_probe") != NULL);
+            /* Call it: a non-NULL export is not the same as the right code. */
+            int (*probe)(void) =
+                (int (*)(void))holo_library_symbol(relative,
+                                                  "holo_platform_rel_probe");
+            check("relative plugin symbol returns its value",
+                  probe != NULL && probe() == 42);
+            holo_library_close(relative);
+        }
+        else if (error[0] != '\0') {
+            printf("  relative error: %s\n", error);
+        }
+        /* A path with a "./" prefix is the same file and must also load. */
+        memset(error, 0, sizeof(error));
+        HoloLibrary *dotted = holo_library_open("./zig-out/bin/platform-rel-lib.dll",
+                                                error, sizeof(error));
+        check("dot-prefixed relative plugin path loads", dotted != NULL);
+        if (dotted != NULL) {
+            holo_library_close(dotted);
+        }
+    }
 
     memset(error, 0, sizeof(error));
     HoloLibrary *missing =
